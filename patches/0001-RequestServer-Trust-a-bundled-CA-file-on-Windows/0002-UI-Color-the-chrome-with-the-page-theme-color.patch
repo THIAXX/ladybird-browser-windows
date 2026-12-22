@@ -1,0 +1,227 @@
+diff --git a/Services/Hub/HubClient.ipc b/Services/Hub/HubClient.ipc
+index 1cc34c3a..43275720 100644
+--- a/Services/Hub/HubClient.ipc
++++ b/Services/Hub/HubClient.ipc
+@@ -540,6 +540,7 @@ endpoint HubClient
+     view_link_hover(u64 view_id, URL::URL url) =|
+     view_link_unhover(u64 view_id) =|
+     view_title_change(u64 view_id, Utf16String title) =|
++    view_theme_color_change(u64 view_id, Gfx::Color color) =|
+     view_url_change(u64 view_id, URL::URL url) =|
+     view_loading_state_change(u64 view_id, bool is_loading) =|
+     view_top_level_navigation_commit(u64 view_id, bool commits_load) =|
+diff --git a/Services/Hub/View.cpp b/Services/Hub/View.cpp
+index b44ce0c3..beaca297 100644
+--- a/Services/Hub/View.cpp
++++ b/Services/Hub/View.cpp
+@@ -415,6 +415,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
+     on_link_hover = forward_event<Messages::HubClient::ViewLinkHover>(*this);
+     on_link_unhover = forward_event<Messages::HubClient::ViewLinkUnhover>(*this);
+     on_title_change = forward_event<Messages::HubClient::ViewTitleChange>(*this);
++    on_theme_color_change = forward_event<Messages::HubClient::ViewThemeColorChange>(*this);
+     on_url_change = forward_event<Messages::HubClient::ViewUrlChange>(*this);
+     on_loading_state_change = forward_event<Messages::HubClient::ViewLoadingStateChange>(*this);
+     on_top_level_navigation_commit = [this, forward = forward_event<Messages::HubClient::ViewTopLevelNavigationCommit>(*this)] {
+diff --git a/UI/Qt/BrowserWindow.cpp b/UI/Qt/BrowserWindow.cpp
+index 161cd372..b678369d 100644
+--- a/UI/Qt/BrowserWindow.cpp
++++ b/UI/Qt/BrowserWindow.cpp
+@@ -1391,12 +1391,28 @@ void BrowserWindow::set_current_tab(Tab* tab)
+             session().active_tab_changed(*session_tab_id);
+     }
+ 
++    apply_page_color();
+     update_pointer_lock_toast();
+     reposition_page_cards();
+     Application::the().report_active_view();
+     report_window_to_hub();
+ }
+ 
++// NB: The chrome colors are shared by every window, so the window that changed last decides them.
++void BrowserWindow::apply_page_color()
++{
++    if (!Theme::set_page_color(m_current_tab ? m_current_tab->page_color() : Optional<QColor> {}))
++        return;
++
++    auto widgets = findChildren<QWidget*>();
++    widgets.prepend(this);
++    for (auto* widget : widgets) {
++        QEvent event(QEvent::ThemeChange);
++        QCoreApplication::sendEvent(widget, &event);
++        widget->update();
++    }
++}
++
+ void BrowserWindow::show_page_card(PageCardSlot slot, QString const& title, QString const& text, Vector<PageCard::Button> buttons)
+ {
+     auto& card = m_page_cards[to_underlying(slot)];
+diff --git a/UI/Qt/BrowserWindow.h b/UI/Qt/BrowserWindow.h
+index 808f9a32..9de2da76 100644
+--- a/UI/Qt/BrowserWindow.h
++++ b/UI/Qt/BrowserWindow.h
+@@ -229,6 +229,7 @@ public:
+     // Opens a window's restored tabs, keeping the session rows the store re-adopted for them.
+     void restore_tabs(Vector<RestoredSessionTab> const&, i64 active_tab_index);
+     Tab* current_tab() const { return m_current_tab; }
++    void apply_page_color();
+ 
+     enum class PageCardSlot : u8 {
+         RestoreSession,
+diff --git a/UI/Qt/HubConnection.cpp b/UI/Qt/HubConnection.cpp
+index 55b57ac1..2e820179 100644
+--- a/UI/Qt/HubConnection.cpp
++++ b/UI/Qt/HubConnection.cpp
+@@ -1244,6 +1244,12 @@ void HubConnection::view_title_change(u64 view_id, Utf16String title)
+         view->on_title_change(move(title));
+ }
+ 
++void HubConnection::view_theme_color_change(u64 view_id, Gfx::Color color)
++{
++    if (auto* view = RemoteView::find(view_id); view && view->on_theme_color_change)
++        view->on_theme_color_change(color);
++}
++
+ void HubConnection::view_url_change(u64 view_id, URL::URL url)
+ {
+     if (auto* view = RemoteView::find(view_id); view && view->on_url_change)
+diff --git a/UI/Qt/HubConnection.h b/UI/Qt/HubConnection.h
+index 9a7d0b18..28debd2a 100644
+--- a/UI/Qt/HubConnection.h
++++ b/UI/Qt/HubConnection.h
+@@ -232,6 +232,7 @@ private:
+     virtual void view_link_hover(u64 view_id, URL::URL url) override;
+     virtual void view_link_unhover(u64 view_id) override;
+     virtual void view_title_change(u64 view_id, Utf16String title) override;
++    virtual void view_theme_color_change(u64 view_id, Gfx::Color color) override;
+     virtual void view_url_change(u64 view_id, URL::URL url) override;
+     virtual void view_loading_state_change(u64 view_id, bool is_loading) override;
+     virtual void view_top_level_navigation_commit(u64 view_id, bool commits_load) override;
+diff --git a/UI/Qt/RemoteView.h b/UI/Qt/RemoteView.h
+index 6318de87..c6197466 100644
+--- a/UI/Qt/RemoteView.h
++++ b/UI/Qt/RemoteView.h
+@@ -409,6 +409,7 @@ public:
+     decltype(Hub::View::on_link_hover) on_link_hover;
+     decltype(Hub::View::on_link_unhover) on_link_unhover;
+     decltype(Hub::View::on_title_change) on_title_change;
++    decltype(Hub::View::on_theme_color_change) on_theme_color_change;
+     decltype(Hub::View::on_url_change) on_url_change;
+     decltype(Hub::View::on_loading_state_change) on_loading_state_change;
+     Function<void(bool commits_load)> on_top_level_navigation_commit;
+diff --git a/UI/Qt/Tab.cpp b/UI/Qt/Tab.cpp
+index 96ac2d6c..e30c54c0 100644
+--- a/UI/Qt/Tab.cpp
++++ b/UI/Qt/Tab.cpp
+@@ -361,6 +361,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
+         if (auto offer = m_host_lookup.did_commit(commits_load); offer.has_value())
+             show_host_suggestion(*offer);
+         m_page_dialogs->did_commit_navigation();
++        // A page without a theme color must not keep the previous page's one.
++        m_page_color = {};
++        if (m_window->current_tab() == this)
++            m_window->apply_page_color();
+     };
+ 
+     view().on_url_change = [this](auto const& url) {
+@@ -384,6 +388,15 @@ void Tab::initialize(Optional<u64> hub_view_id)
+         update_tab_title();
+     };
+ 
++    view().on_theme_color_change = [this](auto color) {
++        if (color.alpha() == 0)
++            m_page_color = {};
++        else
++            m_page_color = QColor(color.red(), color.green(), color.blue());
++        if (m_window->current_tab() == this)
++            m_window->apply_page_color();
++    };
++
+     view().on_favicon_change = [this](auto const& bitmap) {
+         if (!bitmap.has_value()) {
+             m_favicon = {};
+diff --git a/UI/Qt/Tab.h b/UI/Qt/Tab.h
+index 8f309b88..9989c22b 100644
+--- a/UI/Qt/Tab.h
++++ b/UI/Qt/Tab.h
+@@ -109,6 +109,7 @@ public:
+     void ensure_loaded();
+ 
+     URL::URL url() const;
++    Optional<QColor> const& page_color() const { return m_page_color; }
+ 
+     Optional<SessionTabId> session_tab_id() const;
+     void set_session_tab_id(SessionTabId);
+@@ -270,6 +271,7 @@ private:
+     // Whether the view stacks the hover text above the page itself, in place of the hover label.
+     bool m_hover_text_is_over_page { false };
+     QIcon m_favicon;
++    Optional<QColor> m_page_color;
+     bool m_is_loading { false };
+     bool m_needs_attention { false };
+     bool m_is_waiting_for_response { false };
+diff --git a/UI/Qt/Theme.cpp b/UI/Qt/Theme.cpp
+index 319c7963..efa95064 100644
+--- a/UI/Qt/Theme.cpp
++++ b/UI/Qt/Theme.cpp
+@@ -372,8 +372,47 @@ void set_color_theme(WebView::ColorTheme theme)
+ }
+ 
+ // NB: With increased contrast, the chrome stays neutral whatever the color theme.
++static Optional<QColor> s_page_color;
++static ChromeColors s_page_chrome;
++
++bool set_page_color(Optional<QColor> const& color)
++{
++    bool same = color.has_value() == s_page_color.has_value() && (!color.has_value() || *color == *s_page_color);
++    if (same)
++        return false;
++    s_page_color = {};
++    if (!color.has_value())
++        return true;
++
++    auto colors = chrome();
++    auto base = *color;
++    auto ink = qGray(base.rgb()) < 140 ? QColor(255, 255, 255) : QColor(0, 0, 0);
++    auto blend = [&](float amount) {
++        return QColor::fromRgbF(
++            base.redF() + (ink.redF() - base.redF()) * amount,
++            base.greenF() + (ink.greenF() - base.greenF()) * amount,
++            base.blueF() + (ink.blueF() - base.blueF()) * amount);
++    };
++    colors.strip = colors.sidebar = base;
++    colors.toolbar = blend(0.06f);
++    colors.field = blend(0.11f);
++    colors.field_focused = blend(0.03f);
++    colors.hover = blend(0.14f);
++    colors.strip_hover = blend(0.10f);
++    colors.separator = colors.divider = blend(0.20f);
++    colors.text = colors.icon = ink;
++    colors.muted = blend(0.70f);
++    colors.disabled = blend(0.40f);
++
++    s_page_chrome = colors;
++    s_page_color = color;
++    return true;
++}
++
+ ChromeColors const& chrome()
+ {
++    if (s_page_color.has_value())
++        return s_page_chrome;
+     if (has_increased_contrast())
+         return is_dark() ? dark_increased_contrast_chrome : light_increased_contrast_chrome;
+     return is_dark() ? s_dark_chrome : s_light_chrome;
+diff --git a/UI/Qt/Theme.h b/UI/Qt/Theme.h
+index 6561f094..8a6e5be6 100644
+--- a/UI/Qt/Theme.h
++++ b/UI/Qt/Theme.h
+@@ -85,6 +85,9 @@ void set_color_theme(WebView::ColorTheme);
+ 
+ ChromeColors const& chrome();
+ 
++// Paints the tab strip and toolbar with the page's color. Returns whether anything changed.
++bool set_page_color(Optional<QColor> const&);
++
+ // A private window's chrome is violet-dark in either appearance, so it never looks like a normal window. The chrome
+ // inside a window marked as private takes its colors from a palette marked as private.
+ void mark_private_window(QWidget& window);

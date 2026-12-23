@@ -1,8 +1,8 @@
 diff --git a/Services/Hub/HubClient.ipc b/Services/Hub/HubClient.ipc
-index 1cc34c3a..43275720 100644
+index c04030978..0aff3aa28 100644
 --- a/Services/Hub/HubClient.ipc
 +++ b/Services/Hub/HubClient.ipc
-@@ -540,6 +540,7 @@ endpoint HubClient
+@@ -537,6 +537,7 @@ endpoint HubClient
      view_link_hover(u64 view_id, URL::URL url) =|
      view_link_unhover(u64 view_id) =|
      view_title_change(u64 view_id, Utf16String title) =|
@@ -11,10 +11,10 @@ index 1cc34c3a..43275720 100644
      view_loading_state_change(u64 view_id, bool is_loading) =|
      view_top_level_navigation_commit(u64 view_id, bool commits_load) =|
 diff --git a/Services/Hub/View.cpp b/Services/Hub/View.cpp
-index b44ce0c3..beaca297 100644
+index c91c09a7d..7958de417 100644
 --- a/Services/Hub/View.cpp
 +++ b/Services/Hub/View.cpp
-@@ -415,6 +415,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
+@@ -399,6 +399,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
      on_link_hover = forward_event<Messages::HubClient::ViewLinkHover>(*this);
      on_link_unhover = forward_event<Messages::HubClient::ViewLinkUnhover>(*this);
      on_title_change = forward_event<Messages::HubClient::ViewTitleChange>(*this);
@@ -23,10 +23,10 @@ index b44ce0c3..beaca297 100644
      on_loading_state_change = forward_event<Messages::HubClient::ViewLoadingStateChange>(*this);
      on_top_level_navigation_commit = [this, forward = forward_event<Messages::HubClient::ViewTopLevelNavigationCommit>(*this)] {
 diff --git a/UI/Qt/BrowserWindow.cpp b/UI/Qt/BrowserWindow.cpp
-index 161cd372..b678369d 100644
+index 161cd372c..912b22d0a 100644
 --- a/UI/Qt/BrowserWindow.cpp
 +++ b/UI/Qt/BrowserWindow.cpp
-@@ -1391,12 +1391,28 @@ void BrowserWindow::set_current_tab(Tab* tab)
+@@ -1391,12 +1391,31 @@ void BrowserWindow::set_current_tab(Tab* tab)
              session().active_tab_changed(*session_tab_id);
      }
  
@@ -45,9 +45,12 @@ index 161cd372..b678369d 100644
 +
 +    auto widgets = findChildren<QWidget*>();
 +    widgets.prepend(this);
++    // NB: Some widgets, the toolbar among them, only restyle on a PaletteChange.
 +    for (auto* widget : widgets) {
-+        QEvent event(QEvent::ThemeChange);
-+        QCoreApplication::sendEvent(widget, &event);
++        for (auto type : { QEvent::ThemeChange, QEvent::PaletteChange }) {
++            QEvent event(type);
++            QCoreApplication::sendEvent(widget, &event);
++        }
 +        widget->update();
 +    }
 +}
@@ -56,7 +59,7 @@ index 161cd372..b678369d 100644
  {
      auto& card = m_page_cards[to_underlying(slot)];
 diff --git a/UI/Qt/BrowserWindow.h b/UI/Qt/BrowserWindow.h
-index 808f9a32..9de2da76 100644
+index 808f9a324..9de2da761 100644
 --- a/UI/Qt/BrowserWindow.h
 +++ b/UI/Qt/BrowserWindow.h
 @@ -229,6 +229,7 @@ public:
@@ -68,10 +71,10 @@ index 808f9a32..9de2da76 100644
      enum class PageCardSlot : u8 {
          RestoreSession,
 diff --git a/UI/Qt/HubConnection.cpp b/UI/Qt/HubConnection.cpp
-index 55b57ac1..2e820179 100644
+index 44da82bef..b0c4a12eb 100644
 --- a/UI/Qt/HubConnection.cpp
 +++ b/UI/Qt/HubConnection.cpp
-@@ -1244,6 +1244,12 @@ void HubConnection::view_title_change(u64 view_id, Utf16String title)
+@@ -1228,6 +1228,12 @@ void HubConnection::view_title_change(u64 view_id, Utf16String title)
          view->on_title_change(move(title));
  }
  
@@ -85,10 +88,10 @@ index 55b57ac1..2e820179 100644
  {
      if (auto* view = RemoteView::find(view_id); view && view->on_url_change)
 diff --git a/UI/Qt/HubConnection.h b/UI/Qt/HubConnection.h
-index 9a7d0b18..28debd2a 100644
+index 315ac92d4..0868221ba 100644
 --- a/UI/Qt/HubConnection.h
 +++ b/UI/Qt/HubConnection.h
-@@ -232,6 +232,7 @@ private:
+@@ -226,6 +226,7 @@ private:
      virtual void view_link_hover(u64 view_id, URL::URL url) override;
      virtual void view_link_unhover(u64 view_id) override;
      virtual void view_title_change(u64 view_id, Utf16String title) override;
@@ -97,10 +100,10 @@ index 9a7d0b18..28debd2a 100644
      virtual void view_loading_state_change(u64 view_id, bool is_loading) override;
      virtual void view_top_level_navigation_commit(u64 view_id, bool commits_load) override;
 diff --git a/UI/Qt/RemoteView.h b/UI/Qt/RemoteView.h
-index 6318de87..c6197466 100644
+index 32e94a6ab..d016477a4 100644
 --- a/UI/Qt/RemoteView.h
 +++ b/UI/Qt/RemoteView.h
-@@ -409,6 +409,7 @@ public:
+@@ -424,6 +424,7 @@ public:
      decltype(Hub::View::on_link_hover) on_link_hover;
      decltype(Hub::View::on_link_unhover) on_link_unhover;
      decltype(Hub::View::on_title_change) on_title_change;
@@ -109,10 +112,10 @@ index 6318de87..c6197466 100644
      decltype(Hub::View::on_loading_state_change) on_loading_state_change;
      Function<void(bool commits_load)> on_top_level_navigation_commit;
 diff --git a/UI/Qt/Tab.cpp b/UI/Qt/Tab.cpp
-index 96ac2d6c..e30c54c0 100644
+index 7d194cf1e..0d37bdbae 100644
 --- a/UI/Qt/Tab.cpp
 +++ b/UI/Qt/Tab.cpp
-@@ -361,6 +361,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
+@@ -358,6 +358,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
          if (auto offer = m_host_lookup.did_commit(commits_load); offer.has_value())
              show_host_suggestion(*offer);
          m_page_dialogs->did_commit_navigation();
@@ -123,7 +126,7 @@ index 96ac2d6c..e30c54c0 100644
      };
  
      view().on_url_change = [this](auto const& url) {
-@@ -384,6 +388,15 @@ void Tab::initialize(Optional<u64> hub_view_id)
+@@ -381,6 +385,15 @@ void Tab::initialize(Optional<u64> hub_view_id)
          update_tab_title();
      };
  
@@ -140,7 +143,7 @@ index 96ac2d6c..e30c54c0 100644
          if (!bitmap.has_value()) {
              m_favicon = {};
 diff --git a/UI/Qt/Tab.h b/UI/Qt/Tab.h
-index 8f309b88..9989c22b 100644
+index 132045b2f..7d5c5994b 100644
 --- a/UI/Qt/Tab.h
 +++ b/UI/Qt/Tab.h
 @@ -109,6 +109,7 @@ public:
@@ -151,7 +154,7 @@ index 8f309b88..9989c22b 100644
  
      Optional<SessionTabId> session_tab_id() const;
      void set_session_tab_id(SessionTabId);
-@@ -270,6 +271,7 @@ private:
+@@ -267,6 +268,7 @@ private:
      // Whether the view stacks the hover text above the page itself, in place of the hover label.
      bool m_hover_text_is_over_page { false };
      QIcon m_favicon;
@@ -160,7 +163,7 @@ index 8f309b88..9989c22b 100644
      bool m_needs_attention { false };
      bool m_is_waiting_for_response { false };
 diff --git a/UI/Qt/Theme.cpp b/UI/Qt/Theme.cpp
-index 319c7963..efa95064 100644
+index 319c7963f..efa950644 100644
 --- a/UI/Qt/Theme.cpp
 +++ b/UI/Qt/Theme.cpp
 @@ -372,8 +372,47 @@ void set_color_theme(WebView::ColorTheme theme)
@@ -212,7 +215,7 @@ index 319c7963..efa95064 100644
          return is_dark() ? dark_increased_contrast_chrome : light_increased_contrast_chrome;
      return is_dark() ? s_dark_chrome : s_light_chrome;
 diff --git a/UI/Qt/Theme.h b/UI/Qt/Theme.h
-index 6561f094..8a6e5be6 100644
+index 6561f094e..8a6e5be6f 100644
 --- a/UI/Qt/Theme.h
 +++ b/UI/Qt/Theme.h
 @@ -85,6 +85,9 @@ void set_color_theme(WebView::ColorTheme);

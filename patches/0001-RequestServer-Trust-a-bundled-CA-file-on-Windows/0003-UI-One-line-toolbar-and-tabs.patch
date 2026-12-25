@@ -1,0 +1,48 @@
+diff --git a/UI/Qt/TabBar.cpp b/UI/Qt/TabBar.cpp
+index cbdc0b9ff..361478be2 100644
+--- a/UI/Qt/TabBar.cpp
++++ b/UI/Qt/TabBar.cpp
+@@ -4902,6 +4902,8 @@ void TabWidget::rebuild_layout()
+     m_vertical_tabs_header_spacer = nullptr;
+     m_vertical_tabs_footer_spacer = nullptr;
+     clear_layout(*m_vertical_tabs_content_layout);
++    m_toolbar->setMinimumWidth(0);
++    m_toolbar->setMaximumWidth(QWIDGETSIZE_MAX);
+ 
+     m_tab_bar->set_vertical_tabs_position(m_vertical_tabs_position);
+     m_tab_bar->set_pinned_tabs_in_rows(m_vertical_tabs_hover_expanded && !m_vertical_tabs_expanded);
+@@ -5018,6 +5020,10 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
+     if (window_controls_on_left())
+         m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
+     add_ladybird_buttons();
++    // One line: the navigation buttons and address field share the strip with the tabs.
++    m_toolbar->setParent(m_tab_bar_row);
++    m_tab_bar_row_layout->addWidget(m_toolbar, 0, Qt::AlignVCenter);
++    m_toolbar->setVisible(m_tab_bar_visible);
+     m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
+     m_tab_bar_row_layout->addSpacing(new_tab_button_room);
+     m_tab_bar_row_layout->addStretch(1);
+@@ -5556,6 +5562,12 @@ void TabWidget::rebuild_page_column()
+         add_page_to_page_column();
+         return;
+     }
++    if (m_tab_bar->tab_layout() == TabLayout::Horizontal) {
++        m_toolbar_follows_page_column = false;
++        m_toolbar_placeholder->hide();
++        add_page_to_page_column();
++        return;
++    }
+     if (m_toolbar->parentWidget() != this) {
+         m_toolbar->setParent(this);
+         m_toolbar->setVisible(m_tab_bar_visible);
+@@ -5847,6 +5859,10 @@ void TabWidget::update_tab_layout()
+     if (!m_window_controls->isHidden())
+         controls_width += m_window_controls->sizeHint().expandedTo(m_window_controls->minimumSize()).width();
+ 
++    auto toolbar_width = max(m_toolbar->minimumSizeHint().width(), clamp(width() * 38 / 100, 320, 760));
++    m_toolbar->setFixedWidth(toolbar_width);
++    controls_width += toolbar_width;
++
+     auto available_for_tabs = width() - controls_width;
+     auto pinned_count = m_tab_bar->pinned_tab_count();
+ 

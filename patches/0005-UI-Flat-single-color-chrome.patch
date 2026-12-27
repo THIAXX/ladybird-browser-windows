@@ -1,0 +1,64 @@
+diff --git a/UI/Qt/TabBar.cpp b/UI/Qt/TabBar.cpp
+index 361478be2..fb839a445 100644
+--- a/UI/Qt/TabBar.cpp
++++ b/UI/Qt/TabBar.cpp
+@@ -1624,8 +1624,13 @@ void TabBar::paintEvent(QPaintEvent*)
+             auto title_size = title_text.size();
+             QPointF title_position(contents_rect.left(), contents_rect.top() + ((contents_rect.height() - title_line_height) / 2));
+ 
++            // The active tab has no shape of its own on the flat strip, so its title is gold instead.
++            auto title_color = !is_selected ? tab_text_color
++                : qGray(chrome.strip.rgb()) < 140 ? QColor(0xfa, 0xbd, 0x2f)
++                                                  : QColor(0x7c, 0x52, 0x00);
++
+             painter.save();
+-            painter.setPen(tab_text_color);
++            painter.setPen(title_color);
+             painter.setOpacity(is_vertical && m_tab_widget ? m_tab_widget->vertical_tab_title_opacity() : 1.0);
+ 
+             // A title too long for its tab fades out toward the tab's end, rather than being cut short with an ellipsis.
+@@ -1655,7 +1660,7 @@ void TabBar::paintEvent(QPaintEvent*)
+                 {
+                     QPainter fade_painter(&fade_image);
+                     fade_painter.setFont(title_font);
+-                    fade_painter.setPen(tab_text_color);
++                    fade_painter.setPen(title_color);
+                     fade_painter.drawStaticText(title_position - QPointF(fade_rect.topLeft()), title_text);
+ 
+                     QLinearGradient fade(0, 0, fade_rect.width(), 0);
+diff --git a/UI/Qt/Theme.cpp b/UI/Qt/Theme.cpp
+index efa950644..da3f0054e 100644
+--- a/UI/Qt/Theme.cpp
++++ b/UI/Qt/Theme.cpp
+@@ -393,13 +393,11 @@ bool set_page_color(Optional<QColor> const& color)
+             base.greenF() + (ink.greenF() - base.greenF()) * amount,
+             base.blueF() + (ink.blueF() - base.blueF()) * amount);
+     };
+-    colors.strip = colors.sidebar = base;
+-    colors.toolbar = blend(0.06f);
+-    colors.field = blend(0.11f);
+-    colors.field_focused = blend(0.03f);
++    colors.strip = colors.sidebar = colors.toolbar = base;
++    colors.field = colors.field_focused = base;
++    colors.separator = colors.divider = base;
+     colors.hover = blend(0.14f);
+     colors.strip_hover = blend(0.10f);
+-    colors.separator = colors.divider = blend(0.20f);
+     colors.text = colors.icon = ink;
+     colors.muted = blend(0.70f);
+     colors.disabled = blend(0.40f);
+@@ -415,7 +413,13 @@ ChromeColors const& chrome()
+         return s_page_chrome;
+     if (has_increased_contrast())
+         return is_dark() ? dark_increased_contrast_chrome : light_increased_contrast_chrome;
+-    return is_dark() ? s_dark_chrome : s_light_chrome;
++
++    // Flat chrome: the strip, toolbar, address field and sidebar share one color, with no lines between them.
++    static ChromeColors s_flat_chrome;
++    s_flat_chrome = is_dark() ? s_dark_chrome : s_light_chrome;
++    auto& flat = s_flat_chrome;
++    flat.toolbar = flat.sidebar = flat.field = flat.field_focused = flat.separator = flat.divider = flat.strip;
++    return s_flat_chrome;
+ }
+ 
+ static constexpr auto PRIVATE_WINDOW_PROPERTY = "ladybirdPrivateWindow";
